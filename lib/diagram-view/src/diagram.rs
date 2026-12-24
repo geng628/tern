@@ -551,19 +551,15 @@ impl Inks {
 		for (color, name) in self.colors.iter_mut().zip(INKS) {
 			color.sync(style, name);
 		}
-		let paper = self.colors[0].color().map_or(base.paper, |color| {
-			let paper = color.to_rgba8();
-			if paper.a() == 255 {
-				return paper.rgb();
-			}
-			self.backing.sync(style, "--bg-6");
-			let backing = self
-				.backing
-				.color()
-				.map_or(*base, |color| base.with_paper(color.to_rgba8()));
-			backing.with_paper(paper).paper
-		});
 		let ink = |at: usize, or: Rgba8| self.colors[at].color().map_or(or, |c| c.to_rgba8());
+		let paper = ink(0, base.paper.into());
+		let paper = if paper.a() == 255 {
+			paper.rgb()
+		} else {
+			self.backing.sync(style, "--bg-6");
+			let backing = self.backing.get(base.paper.into()).to_rgba8();
+			base.with_paper(backing).with_paper(paper).paper
+		};
 		Theme {
 			paper,
 			fg: ink(1, base.fg),
@@ -1126,39 +1122,24 @@ mod tests {
 	#[test]
 	fn translucent_floating_paper_keeps_diagram_labels_readable() {
 		let mut doc = Document::new();
-		let errors = doc.add_sheet(
-			"floating.css",
-			r"
-				:root { --ink: #3b4252; --bg-6: #eceff4; }
-				:root[data-theme=dark] { --ink: #eceff4; --bg-6: #2e3440; }
-				.floating {
-					--bg-4: rgb(from var(--ink) r g b / 3%);
-					--fig-paper: var(--bg-4);
-					--fig-fg: var(--ink);
-				}
-			",
-		);
-		assert!(errors.is_empty(), "{errors:?}");
 		let host = doc.create(Tag::Div);
-		doc.add_class(host, "floating");
 		doc.append(doc.body(), host);
 		let svg = doc.create(Tag::Svg);
 		doc.append(host, svg);
-		for (appearance, expected) in [(Appearance::Light, 0xe6eaef), (Appearance::Dark, 0x343a46)] {
+		let wash = "rgb(from var(--fig-fg) r g b / 3%)";
+		for (appearance, backing, ink, paper, expected) in [
+			(Appearance::Light, "#eceff4", "#3b4252", wash, 0xe6eaef),
+			(Appearance::Dark, "#2e3440", "#eceff4", wash, 0x343a46),
+			(Appearance::Light, "#2e3440", "#3b4252", "#e1e7ed", 0xe1e7ed),
+			(Appearance::Light, "initial", "#3b4252", "transparent", 0xffffff),
+		] {
 			appearance.apply(&mut doc);
+			doc.set_style(host, format!("--bg-6:{backing};--fig-fg:{ink};--fig-paper:{paper}"));
 			doc.update(0.0);
 			let theme = theme_at(&doc, svg);
-			assert_eq!(theme.paper, Rgb8::from_u32(expected), "{appearance:?}");
-			assert!(theme.fg.rgb().contrast(theme.paper) >= 4.5, "{appearance:?}");
+			assert_eq!(theme.paper, Rgb8::from_u32(expected), "{appearance:?} {paper}");
+			assert!(theme.fg.rgb().contrast(theme.paper) >= 4.5, "{appearance:?} {paper}");
 		}
-		doc.set_style(host, "--fig-paper:#e1e7ed");
-		doc.update(0.0);
-		assert_eq!(theme_at(&doc, svg).paper, Rgb8::from_u32(0xe1e7ed));
-
-		Appearance::Light.apply(&mut doc);
-		doc.set_style(host, "--fig-paper:transparent;--bg-6:initial");
-		doc.update(0.0);
-		assert_eq!(theme_at(&doc, svg).paper, Theme::LIGHT.paper);
 	}
 
 	/// `DiagramView::mount` and `patch_component` work directly on `&mut
