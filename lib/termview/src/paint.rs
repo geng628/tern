@@ -1752,7 +1752,7 @@ mod tests {
 			.map(|&(x, cluster)| PlacedGlyph { x, cluster, ..PlacedGlyph::default() })
 			.collect();
 		let line = Line {
-			runs: vec![GlyphRun { glyphs, width: end, ..GlyphRun::default() }],
+			runs: vec![GlyphRun { glyphs: glyphs.into(), width: end, ..GlyphRun::default() }],
 			..Line::default()
 		};
 		let mut shifts = Vec::new();
@@ -2020,7 +2020,8 @@ mod tests {
 		// The icon and the digit come from different faces, so two runs.
 		let mut merged = lay_out(&mut fonts, "\u{f059}6");
 		merged.lines[0].runs.truncate(1);
-		merged.lines[0].runs[0].glyphs.truncate(1);
+		let run = &mut merged.lines[0].runs[0];
+		run.glyphs = run.glyphs[..1].to_vec().into();
 		assert_eq!(sizes(&mut fonts, &merged, "\u{f059}6", 0), [1.0]);
 	}
 
