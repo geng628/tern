@@ -725,7 +725,7 @@ impl Canvas {
 	}
 
 	/// The part of `c`'s source (its local px, on `surf`'s pixel grid) that
-	/// every clip and source edge covers fully, for an unmasked, untransformed
+	/// every clip, mask and source edge covers fully, for a translated
 	/// raster [`Self::narrow_comp`] cannot copy whole. `None` where splitting it
 	/// off would not pay.
 	fn blit_core(&self, surf: &Surf, c: &Comp) -> Option<Rect> {
@@ -734,21 +734,42 @@ impl Canvas {
 			return None;
 		}
 		if c.params[1] != 0.0
-			|| c.params[3] != 0.0
+			|| !matches!(c.params[3], 0.0 | 1.0)
 			|| c.shape != Rect::ZERO
 			|| !self.whole_pixels(surf)
 		{
 			return None;
 		}
 		let shift = c.m.w_axis.truncate().truncate();
-		if c.m != Mat4::from_translation(shift.extend(0.0)) || !c.quad.contains_rect(&c.src) {
+		if c.m != Mat4::from_translation(shift.extend(0.0))
+			|| (c.params[3] == 0.0 && !c.quad.contains_rect(&c.src))
+		{
 			return None;
 		}
 		if self.aligned_quad(surf, c).is_some() {
 			return None;
 		}
-		let bounds = c.src + shift;
+		let bounds = c.src.intersect(&c.quad) + shift;
 		let (mut lo, mut hi) = (bounds.origin(), bounds.max());
+		if c.params[3] == 1.0 {
+			// A non-repeating fade holds its first alpha up to the first stop.
+			// Keep hard stops on the original quad to preserve interpolation.
+			let [x, y, x1, y1] = c.mask;
+			let [offset, alpha, _, _] = self.bufs.data[c.extra[2] as usize];
+			if alpha != 1.0 || y1 <= y || self.mask_has_hard_stop(c) {
+				return None;
+			}
+			// Solve mask_linear_offset <= offset at the edge furthest along
+			// the gradient. Even a 180-degree CSS gradient can tilt slightly.
+			let (dx, dy) = (x1 - x, y1 - y);
+			let across = ((c.src.x - x) * dx).max((c.src.right() - x) * dx);
+			let bottom = y + (offset * (dx * dx + dy * dy) - across) / dy;
+			if !bottom.is_finite() {
+				return None;
+			}
+			// Leave a device pixel at the transition for rounding.
+			hi.y = hi.y.min(bottom + shift.y - 1.0 / surf.scale);
+		}
 		let mut clip = c.params[2].to_bits();
 		while clip != NONE {
 			let at = clip as usize;

@@ -259,7 +259,14 @@ fn a_rounded_pane_split_around_its_corners_draws_the_same_pixels() {
 	let places = [(1.0, 24.0), (1.5, 24.0), (1.5, 21.7), (2.0, 24.25), (1.25, 24.0)];
 	for (scale, at) in places {
 		let px = (460.0 * scale) as usize;
-		for (clips, antialias) in [(1, true), (2, true), (1, false), (2, false)] {
+		for (clips, antialias, fade) in [
+			(1, true, false),
+			(2, true, false),
+			(1, false, false),
+			(2, false, false),
+			(1, true, true),
+			(2, true, true),
+		] {
 			let mut scene = Scene::new(stencil_color::Rgba8::TRANSPARENT);
 			fill(&mut scene, Rect::new(0.0, 0.0, 460.0, 300.0), Rgba::new(0.4, 0.2, 0.1, 1.0));
 			let place = Rect::new(at, at, 400.0, 420.0);
@@ -270,7 +277,21 @@ fn a_rounded_pane_split_around_its_corners_draws_the_same_pixels() {
 				edges.push(outer);
 			}
 			scene.push_clip(place, radii);
+			if fade {
+				// A tilted fade ends the opaque region earlier on one side.
+				let mut layer = Layer::new(place);
+				layer.mask = Some(crate::Mask::Linear {
+					start:     place.origin(),
+					end:       place.origin() + Vec2::new(36.0, 420.0),
+					stops:     vec![(0.81, 1.0), (1.0, 0.0)],
+					repeating: false,
+				});
+				scene.push_layer(layer);
+			}
 			scene.fragment(place, &pane);
+			if fade {
+				scene.pop_layer();
+			}
 			for _ in 0..clips {
 				scene.pop_clip();
 			}
