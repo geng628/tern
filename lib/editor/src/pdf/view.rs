@@ -408,6 +408,8 @@ pub struct PdfView {
 	canvas_size:     Size,
 	/// Last observed scroll position of `.ed-pdf-scroll` (CSS px).
 	last_scroll:     (f32, f32),
+	/// Reading position kept while replacement bytes open asynchronously.
+	reload_anchor:   Option<ZoomAnchor>,
 	/// Current 0-based page index.
 	current_page:    usize,
 	/// Whether visible-page queueing/eviction needs to run.
@@ -675,6 +677,7 @@ impl PdfView {
 			viewport: Size::ZERO,
 			canvas_size: Size::ZERO,
 			last_scroll: (0.0, 0.0),
+			reload_anchor: None,
 			current_page: 0,
 			pages_dirty: false,
 			attached_pages: Vec::new(),
@@ -727,6 +730,9 @@ impl PdfView {
 			return;
 		}
 		self.waker = waker.clone();
+		if self.doc.is_some() {
+			self.reload_anchor = self.capture_zoom_anchor(ui, self.viewport_center());
+		}
 		self.clear(ui);
 		self.bytes = Some(Arc::clone(bytes));
 		self.doc_id = NEXT_DOC_ID.fetch_add(1, Ordering::Relaxed);
@@ -1674,6 +1680,11 @@ impl PdfView {
 		// Measure viewport & lay out pages immediately.
 		self.viewport = self.read_viewport_size(ui);
 		self.relayout_pages(ui);
+		if let Some(mut anchor) = self.reload_anchor.take() {
+			anchor.page_idx = anchor.page_idx.min(self.num_pages().saturating_sub(1));
+			self.restore_zoom_anchor(ui, Some(anchor));
+			self.update_current_page_from_scroll(ui, self.last_scroll.1);
+		}
 		self.sync_toolbar_readouts(ui);
 		self.pages_dirty = true;
 		self.queue_visible_pages();
@@ -3073,6 +3084,24 @@ mod tests {
 			std::thread::sleep(Duration::from_millis(5));
 		}
 		panic!("PdfView did not settle within timeout");
+	}
+
+	#[test]
+	fn reloading_preserves_the_position_within_the_page() {
+		let mut app = mount_pdf(sample_pdf());
+		let handle = app.pdf().unwrap();
+		let scroll = handle.get(&app.doc).unwrap().scroll;
+		let y = handle.get(&app.doc).unwrap().scene.borrow().pages[1].rect.y + 80.0;
+		app.doc.set_scroll(scroll, 0.0, y);
+		settle(&mut app);
+		assert_eq!(handle.get(&app.doc).unwrap().current_page(), 2);
+		let before = app.doc.node(scroll).scroll.y;
+
+		app.file
+			.with_view(&mut app.doc, |doc, view| view.show_bytes(doc, &sample_pdf()));
+		settle(&mut app);
+		assert_eq!(handle.get(&app.doc).unwrap().current_page(), 2);
+		assert!((app.doc.node(scroll).scroll.y - before).abs() < 1.0);
 	}
 
 	#[test]
