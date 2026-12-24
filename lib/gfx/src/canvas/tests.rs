@@ -1363,6 +1363,90 @@ fn band_blur() -> crate::FilterKind {
 	})
 }
 
+/// The direct copy ends at the blur band even when the mask is still
+/// opaque there. A translucent stripe across the seam exposes gaps and overlap.
+#[test]
+fn aligned_fade_copies_the_opaque_rows_up_to_the_blur_band() {
+	use crate::plan::WHOLE_RASTERS;
+
+	let gpu = test_gpu::device().unwrap();
+	let kind = band_blur();
+	let rect = Rect::new(0.0, 0.0, 400.0, 420.0);
+	let id = FragmentId::next();
+	for clipped in [false, true] {
+		let mut layer = Layer::new(rect);
+		layer.mask = Some(crate::Mask::Linear {
+			start:     Vec2::ZERO,
+			end:       Vec2::new(0.0, rect.h),
+			stops:     vec![(0.8, 1.0), (1.0, 0.0)],
+			repeating: false,
+		});
+		let area = [0.0, 300.25, rect.w, 64.0];
+		layer.filters.push(crate::Filter::Custom {
+			kind,
+			params: vec![area, [0.0; 4], area].into(),
+			aux: None,
+			shape: None,
+		});
+		let mut split = Renderer::new(&gpu);
+		let mut whole = Renderer::new(&gpu);
+		for version in [1, 2] {
+			let mut content = Scene::new(stencil_color::Rgba8::TRANSPARENT);
+			fill(&mut content, rect, Rgba::new(0.1, 0.3, 0.6, 0.5));
+			let stripe = Rect::new(80.0, 298.0 + version as f32, 120.0, 4.0);
+			fill(&mut content, stripe, Rgba::new(1.0, 0.3, 0.1, 0.6));
+			let pane = Arc::new(Fragment {
+				id,
+				version,
+				size: rect.size(),
+				origin: Vec2::ZERO,
+				scene: content,
+			});
+			let mut scene = Scene::new(stencil_color::Rgba8::TRANSPARENT);
+			if clipped {
+				scene.push_clip(rect.outset(-8.0), Radii::ZERO);
+			}
+			scene.push_layer(layer.clone());
+			scene.fragment(rect, &pane);
+			scene.pop_layer();
+			if clipped {
+				scene.pop_clip();
+			}
+			let draw = |renderer: &mut Renderer| {
+				renderer.render_offscreen(&gpu, &scene, &mut NoGlyphs, 600, 630, 1.5, Rgba::BLACK);
+				renderer.offscreen_texels(&gpu)
+			};
+			let actual = draw(&mut split);
+			WHOLE_RASTERS.set(true);
+			let expected = draw(&mut whole);
+			WHOLE_RASTERS.set(false);
+			assert_eq!(actual.len(), 600 * 630 * 4);
+			assert_eq!(actual.len(), expected.len());
+			for (i, (a, b)) in actual.iter().zip(expected).enumerate() {
+				assert!(
+					a.abs_diff(b) <= 1,
+					"row {}, clipped={clipped}, version={version}: {a} vs {b}",
+					i / (600 * 4)
+				);
+			}
+			assert!(split.frame_timings().filter_passes >= 2);
+			if version == 1 {
+				let copied = split.root.bufs.ops.iter().any(|op| {
+					let Op::Pass { draws, .. } = op else {
+						return false;
+					};
+					draws.iter().any(|d| {
+						d.pipe == Pipe::CompBlit && d.tex == Tex::Fragment(id) && d.bounds.h > 280.0
+					})
+				});
+				assert!(copied, "no large direct copy with clipped={clipped}");
+			} else {
+				assert!(!split.frame_timings().full_redraw);
+			}
+		}
+	}
+}
+
 /// A fragment layer blurring a band at its bottom (a scroll edge) filters
 /// the band straight from the fragment's canvas: no pass copies the
 /// band out first, and it draws like the same blur over inline content.

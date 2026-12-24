@@ -703,7 +703,13 @@ impl Canvas {
 			self.push_comp(surf, comp, Pipe::Comp(BlendMode::Normal), tex);
 			return;
 		};
-		let outer = comp.quad;
+		// Trim pixel-aligned square clips before emitting the edge strips.
+		let mut outer = comp.quad;
+		if comp.params[3] == 1.0
+			&& let Some(trimmed) = self.aligned_quad(surf, &comp)
+		{
+			outer = trimmed;
+		}
 		let strips = [
 			Rect::new(outer.x, outer.y, outer.w, core.y - outer.y),
 			Rect::new(outer.x, core.bottom(), outer.w, outer.bottom() - core.bottom()),
@@ -716,6 +722,8 @@ impl Canvas {
 			}
 		}
 		let mut copy = Comp { quad: core, ..comp };
+		// The core already lies inside every clip. It needs no clip scissor.
+		copy.params[2] = row_bits(NONE);
 		copy.params[0] *= surf.alpha;
 		let bounds = project_bounds(&copy.m, &core).unwrap_or(surf.bounds);
 		surf.touch(bounds);
@@ -746,7 +754,8 @@ impl Canvas {
 		{
 			return None;
 		}
-		if self.aligned_quad(surf, c).is_some() {
+		// An aligned masked quad still evaluates the mask in every pixel.
+		if c.params[3] == 0.0 && self.aligned_quad(surf, c).is_some() {
 			return None;
 		}
 		let bounds = c.src.intersect(&c.quad) + shift;
