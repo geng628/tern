@@ -380,7 +380,7 @@ impl Canvas {
 			&& let Some(quad) = self.aligned_quad(surf, comp)
 			// Trimming vertices changes interpolation rounding, which a hard
 			// stop turns into a visible step.
-			&& (mask != 1.0 || quad == comp.quad || !self.mask_has_hard_stop(comp))
+			&& (mask != 1.0 || quad == comp.quad || !self.mask_has_hard_stop(surf, comp))
 		{
 			comp.quad = quad;
 			comp.params[2] = row_bits(NONE);
@@ -407,7 +407,7 @@ impl Canvas {
 		if !bare && !self.lone_rrect(comp) {
 			return None;
 		}
-		let (rounded, trimmed) = self.trim_to_clips(surf, clip, bounds)?;
+		let (rounded, trimmed) = self.trim_to_clips(surf, clip, bounds, false)?;
 		// The pipeline evaluates one rounded rect.
 		if !bare && rounded != NONE {
 			return None;
@@ -439,7 +439,7 @@ impl Canvas {
 			return true;
 		}
 		let Some((NONE, trimmed)) = project_bounds(&comp.m, &comp.quad)
-			.and_then(|bounds| self.trim_to_clips(surf, clip, bounds))
+			.and_then(|bounds| self.trim_to_clips(surf, clip, bounds, false))
 		else {
 			return false;
 		};
@@ -523,7 +523,10 @@ impl Canvas {
 		if visible.is_empty() || !surf.near_pixel_aligned(bounds) {
 			return None;
 		}
-		let (NONE, trimmed) = self.trim_to_clips(surf, c.params[2].to_bits(), bounds)? else {
+		// Trimming a tilted mask horizontally can shift its interpolated alpha.
+		let vertical = c.params[3] == 1.0 && (c.mask[2] - c.mask[0]).abs() * surf.scale < 2e-3;
+		let (NONE, trimmed) = self.trim_to_clips(surf, c.params[2].to_bits(), bounds, vertical)?
+		else {
 			return None;
 		};
 		Some(if trimmed == bounds {
@@ -546,7 +549,13 @@ impl Canvas {
 	/// the chain's one rounded clip, if any (`NONE`). `None` when a square
 	/// clip's edge partly covers pixels, a second clip is rounded, the chain
 	/// holds other shapes, or nothing is left.
-	fn trim_to_clips(&self, surf: &Surf, mut clip: u32, bounds: Rect) -> Option<(u32, Rect)> {
+	fn trim_to_clips(
+		&self,
+		surf: &Surf,
+		mut clip: u32,
+		bounds: Rect,
+		vertical_fade: bool,
+	) -> Option<(u32, Rect)> {
 		let mut rounded = NONE;
 		let mut trimmed = bounds;
 		let aligned = surf.near_pixel_aligned(bounds);
@@ -556,7 +565,11 @@ impl Canvas {
 				return None;
 			}
 			let rect = Rect::from(rect);
-			if r0 == [0.0; 4] && r1 == [0.0; 4] {
+			// A fade strip between the corner rows sees only straight sides.
+			let middle = vertical_fade
+				&& trimmed.y >= rect.y + r0[1].max(r0[3])
+				&& trimmed.bottom() <= rect.bottom() - r1[1].max(r1[3]);
+			if middle || r0 == [0.0; 4] && r1 == [0.0; 4] {
 				if surf.near_pixel_aligned(rect) {
 					trimmed = trimmed.intersect(&rect);
 				} else {
@@ -580,15 +593,16 @@ impl Canvas {
 		(!trimmed.is_empty()).then_some((rounded, trimmed))
 	}
 
-	/// Whether `c`'s mask steps: two neighboring stops share an offset, or it
-	/// repeats and starts over.
-	fn mask_has_hard_stop(&self, c: &Comp) -> bool {
+	/// Keep the original interpolation for repeats and subpixel alpha changes.
+	fn mask_has_hard_stop(&self, surf: &Surf, c: &Comp) -> bool {
 		let start = c.extra[2] as usize;
 		let stops = &self.bufs.data[start..start + c.extra[3] as usize];
-		stops
-			.first()
-			.is_some_and(|[_, _, repeating, _]| *repeating > 0.5)
-			|| stops.windows(2).any(|pair| pair[1][0] <= pair[0][0])
+		let [x, y, x1, y1] = c.mask;
+		let pixels = Vec2::new(x1 - x, y1 - y).length() * surf.scale;
+		stops.first().is_some_and(|s| s[2] > 0.5)
+			|| stops
+				.windows(2)
+				.any(|s| s[0][1] != s[1][1] && (s[1][0] - s[0][0]) * pixels < 1.0)
 	}
 
 	/// Antialiasing reach of a clip edge on `surf`, in logical px: a pixel
@@ -765,7 +779,7 @@ impl Canvas {
 			// Keep hard stops on the original quad to preserve interpolation.
 			let [x, y, x1, y1] = c.mask;
 			let [offset, alpha, _, _] = self.bufs.data[c.extra[2] as usize];
-			if alpha != 1.0 || y1 <= y || self.mask_has_hard_stop(c) {
+			if alpha != 1.0 || y1 <= y || self.mask_has_hard_stop(surf, c) {
 				return None;
 			}
 			// Solve mask_linear_offset <= offset at the edge furthest along
@@ -788,6 +802,13 @@ impl Canvas {
 			}
 			// Between its corners' rows a rounded rect is its box.
 			let rect = Rect::from(self.bufs.data[at]);
+			// Splitting can move a hard clip edge through a pixel center.
+			if c.params[3] == 1.0
+				&& self.bufs.globals[surf.globals as usize / SLOT as usize].edge == HARD_EDGE
+				&& !surf.near_pixel_aligned(rect)
+			{
+				return None;
+			}
 			let ([_, tl, _, tr], [_, br, _, bl]) = (self.bufs.data[at + 1], self.bufs.data[at + 2]);
 			lo = lo.max(rect.origin() + Vec2::new(0.0, tl.max(tr)));
 			hi = hi.min(rect.max() - Vec2::new(0.0, br.max(bl)));
@@ -803,7 +824,8 @@ impl Canvas {
 		let lo = ((lo - surf.origin) * surf.scale - slack).ceil();
 		let hi = ((hi - surf.origin) * surf.scale + slack).floor();
 		let size = hi - lo;
-		let whole = Vec2::from(c.src.size()) * surf.scale;
+		// Only the visible part of a scrolling canvas pays for compositing.
+		let whole = Vec2::from(bounds.intersect(&surf.visible()).size()) * surf.scale;
 		if !(size.x >= 1.0 && size.y >= 1.0)
 			|| size.x * size.y < MIN_BLIT_CORE.max(0.5 * whole.x * whole.y)
 		{

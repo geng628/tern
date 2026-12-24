@@ -1373,12 +1373,20 @@ fn aligned_fade_copies_the_opaque_rows_up_to_the_blur_band() {
 	let kind = band_blur();
 	let rect = Rect::new(0.0, 0.0, 400.0, 420.0);
 	let id = FragmentId::next();
-	for clipped in [false, true] {
+	// A tall canvas can have more rows offscreen than in view.
+	let tall = Rect::new(0.0, 0.0, rect.w, 960.0);
+	let edge = 420.5_f32 / (1.5 * rect.h);
+	for (clip, stops, should_copy) in [
+		(None, vec![(0.8, 1.0), (1.0, 0.0)], true),
+		(Some(Radii::ZERO), vec![(0.8, 1.0), (1.0, 0.0), (1.0, 0.0)], true),
+		(Some(Radii::all(10.0)), vec![(0.8, 1.0), (1.0, 0.0)], true),
+		(Some(Radii::all(12.0)), vec![(edge, 1.0), (edge.next_up(), 0.0)], false),
+	] {
 		let mut layer = Layer::new(rect);
 		layer.mask = Some(crate::Mask::Linear {
-			start:     Vec2::ZERO,
-			end:       Vec2::new(0.0, rect.h),
-			stops:     vec![(0.8, 1.0), (1.0, 0.0)],
+			start: Vec2::ZERO,
+			end: Vec2::new(0.0, rect.h),
+			stops,
 			repeating: false,
 		});
 		let area = [0.0, 300.25, rect.w, 64.0];
@@ -1392,24 +1400,24 @@ fn aligned_fade_copies_the_opaque_rows_up_to_the_blur_band() {
 		let mut whole = Renderer::new(&gpu);
 		for version in [1, 2] {
 			let mut content = Scene::new(stencil_color::Rgba8::TRANSPARENT);
-			fill(&mut content, rect, Rgba::new(0.1, 0.3, 0.6, 0.5));
+			fill(&mut content, tall, Rgba::new(0.1, 0.3, 0.6, 0.5));
 			let stripe = Rect::new(80.0, 298.0 + version as f32, 120.0, 4.0);
 			fill(&mut content, stripe, Rgba::new(1.0, 0.3, 0.1, 0.6));
 			let pane = Arc::new(Fragment {
 				id,
 				version,
-				size: rect.size(),
+				size: tall.size(),
 				origin: Vec2::ZERO,
 				scene: content,
 			});
 			let mut scene = Scene::new(stencil_color::Rgba8::TRANSPARENT);
-			if clipped {
-				scene.push_clip(rect.outset(-8.0), Radii::ZERO);
+			if let Some(radii) = clip {
+				scene.push_clip(rect.outset(-8.0), radii);
 			}
 			scene.push_layer(layer.clone());
-			scene.fragment(rect, &pane);
+			scene.fragment(tall, &pane);
 			scene.pop_layer();
-			if clipped {
+			if clip.is_some() {
 				scene.pop_clip();
 			}
 			let draw = |renderer: &mut Renderer| {
@@ -1425,7 +1433,7 @@ fn aligned_fade_copies_the_opaque_rows_up_to_the_blur_band() {
 			for (i, (a, b)) in actual.iter().zip(expected).enumerate() {
 				assert!(
 					a.abs_diff(b) <= 1,
-					"row {}, clipped={clipped}, version={version}: {a} vs {b}",
+					"row {}, clip={clip:?}, version={version}: {a} vs {b}",
 					i / (600 * 4)
 				);
 			}
@@ -1439,7 +1447,7 @@ fn aligned_fade_copies_the_opaque_rows_up_to_the_blur_band() {
 						d.pipe == Pipe::CompBlit && d.tex == Tex::Fragment(id) && d.bounds.h > 280.0
 					})
 				});
-				assert!(copied, "no large direct copy with clipped={clipped}");
+				assert_eq!(copied, should_copy, "clip={clip:?}");
 			} else {
 				assert!(!split.frame_timings().full_redraw);
 			}
