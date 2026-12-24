@@ -96,7 +96,7 @@ impl Inks {
 }
 
 /// `color` composited over opaque `ground`.
-fn over(color: Rgba8, ground: Rgb8) -> Rgb8 {
+pub fn over(color: Rgba8, ground: Rgb8) -> Rgb8 {
 	mix(ground, color.rgb(), f32::from(color.a()) / 255.0)
 }
 

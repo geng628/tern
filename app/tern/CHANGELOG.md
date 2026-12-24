@@ -29,6 +29,7 @@ versions (`src/changelog.rs`).
 
 ### Fixed
 
+- Mermaid diagrams could become unreadable in floating panels
 - Links in scrollback could open another address after the window was resized while new links kept coming
 - Columns scrolled under a chat table's pinned first column showed through it
 - Idle omp and agent chats could end at a bare shell prompt instead of going to sleep (Settings › Agents › Hibernate idle panes)

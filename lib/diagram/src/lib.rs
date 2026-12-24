@@ -109,6 +109,12 @@ impl Theme {
 		accent:  Rgba8([0x3d, 0x6f, 0xff, 0xff]),
 	};
 
+	/// Composites a host's paper color over this theme's opaque paper.
+	#[must_use]
+	pub fn with_paper(self, paper: Rgba8) -> Self {
+		Self { paper: colors::over(paper, self.paper), ..self }
+	}
+
 	/// Whether the paper is dark (mermaid's `darkMode`, which turns the
 	/// colors it derives).
 	pub fn is_dark(&self) -> bool {
