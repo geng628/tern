@@ -1131,7 +1131,7 @@ mod tests {
 			(Appearance::Light, "#eceff4", "#3b4252", wash, 0xe6eaef),
 			(Appearance::Dark, "#2e3440", "#eceff4", wash, 0x343a46),
 			(Appearance::Light, "#2e3440", "#3b4252", "#e1e7ed", 0xe1e7ed),
-			(Appearance::Light, "initial", "#3b4252", "transparent", 0xffffff),
+			(Appearance::Light, "initial", "#3b4252", wash, 0xf9f9fa),
 		] {
 			appearance.apply(&mut doc);
 			doc.set_style(host, format!("--bg-6:{backing};--fig-fg:{ink};--fig-paper:{paper}"));
