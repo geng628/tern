@@ -1,0 +1,46 @@
+size 390 844 1
+phone
+home-indicator 34
+ready
+run "seq 1 400"
+wait 300
+record start pan fps 24
+wait 250
+touch down 2 14 420
+wait 600
+touch up 2 14 420
+wait 900
+shot selected
+touch down 3 255 495
+wait 100
+touch move 3 255 508
+wait 45
+touch move 3 255 516
+wait 45
+touch move 3 255 524
+wait 45
+touch move 3 255 532
+wait 45
+touch move 3 255 540
+wait 45
+touch move 3 255 548
+wait 45
+touch move 3 255 556
+wait 45
+touch move 3 255 564
+wait 45
+touch move 3 255 572
+wait 45
+touch move 3 255 580
+wait 45
+touch move 3 255 588
+wait 45
+touch move 3 255 595
+wait 45
+wait 140
+shot moved
+touch up 3 255 595
+wait 500
+shot lifted
+wait 1550
+record stop
