@@ -19,6 +19,7 @@ versions (`src/changelog.rs`).
 - Relayout on close setting (Settings › General › Tabs and splits): re-arrange remaining blocks into an even layout when closing one leaves fewer than the set count (off by default)
 - **Markdown Contents**: jump between nested headings in Rendered or Source view and see which section you're editing
 - **Find uses from a definition**: ⌘/Ctrl-click or F12 on a symbol's definition lists its uses without the declaration
+- In Files › Changes, click an ovnfs checkout to review its edits even when the source folder is clean
 - **Turn off bold and italics**: switches beside the Bold, Italic and Bold italic fonts draw that terminal text in the regular font (Settings › Appearance › Text)
 - Settings › Appearance › Text › Synthetic italics: turn off to keep italic terminal text upright when its font has no italic
 

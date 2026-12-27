@@ -10,9 +10,10 @@
 use std::hash::{Hash, Hasher};
 
 use stencil_git::{
-	model::{Change, Operation, Scope, Working},
+	model::{Change, Operation, Scope, Snapshot, Working, Worktree, WorktreeKind},
 	ops::Op,
 	repo::{Only, RepoSession},
+	repos::Place,
 };
 use stencil_i18n::tr;
 use stencil_kit::Empty;
@@ -29,6 +30,7 @@ use crate::view::{
 /// Actions emitted by working-tree header, section, and staging controls.
 #[derive(Clone)]
 enum WipAction {
+	ReviewCheckout(Place),
 	OpenStash(Origin),
 	OpenAiStage(Origin),
 	PhoneAiStage(Sheet),
@@ -50,6 +52,7 @@ fn on_wip_action(doc: &mut Document, node: NodeId) {
 
 fn handle_action(app: &mut Tern, act: &WipAction) -> bool {
 	match act {
+		WipAction::ReviewCheckout(root) => git::review::open(app, root, None),
 		WipAction::OpenStash(origin) => dialog::open(app, origin, Form::Stash),
 		WipAction::OpenAiStage(origin) => dialog::open(app, origin, Form::AiStage),
 		WipAction::PhoneAiStage(sheet) => super::sheets::ai_stage(app, *sheet),
@@ -119,6 +122,25 @@ pub(in crate::view::git) fn fingerprint(working: &Working) -> u64 {
 	h.finish()
 }
 
+/// Other ovnfs checkouts with edits, already counted by the repository worker.
+fn checkouts(snap: &Snapshot) -> impl Iterator<Item = &Worktree> {
+	snap
+		.worktrees
+		.iter()
+		.filter(|w| w.kind == WorktreeKind::Checkout && w.changes > 0)
+}
+
+/// Counts can arrive after the working tree, without a change to its files.
+pub(super) fn checkout_stamp(repo: &RepoSession) -> Option<u64> {
+	let mut rows = checkouts(&repo.snap).peekable();
+	rows.peek()?;
+	let mut h = stencil_hash::hasher();
+	for w in rows {
+		(&w.path, &w.name, w.changes).hash(&mut h);
+	}
+	Some(h.finish())
+}
+
 /// The working-tree frame.
 pub fn frame(repo: &RepoSession, tree: bool) -> WipFrame {
 	let working = &repo.snap.working;
@@ -151,7 +173,8 @@ pub fn mount(app: &mut Tern, sheet: Sheet, acts: NodeId, f: &WipFrame) {
 	let Some(repo) = app.session.repos.get(&origin.root) else {
 		return;
 	};
-	let working = &repo.snap.working;
+	let snap = std::rc::Rc::clone(&repo.snap);
+	let working = &snap.working;
 	let unstaged_all: Vec<Entry> = working
 		.files
 		.iter()
@@ -185,7 +208,12 @@ pub fn mount(app: &mut Tern, sheet: Sheet, acts: NodeId, f: &WipFrame) {
 
 	let unstaged_n = unstaged_all.len();
 	let staged_n = staged_all.len();
-	let mut specs = Vec::with_capacity(7);
+	let mut checkouts = checkouts(&snap).peekable();
+	let show_checkouts = sheet == Sheet::Changes && checkouts.peek().is_some();
+	let mut specs = Vec::with_capacity(8);
+	if show_checkouts {
+		specs.push(("checkouts", Tag::Section));
+	}
 	if dirty && phone {
 		specs.push(("tools", Tag::Div));
 	}
@@ -198,7 +226,9 @@ pub fn mount(app: &mut Tern, sheet: Sheet, acts: NodeId, f: &WipFrame) {
 	if !dirty && phone {
 		specs.push(("clean", Tag::Div));
 	} else if !dirty {
-		specs.push(("empty", Tag::Div));
+		if !show_checkouts {
+			specs.push(("empty", Tag::Div));
+		}
 	} else {
 		specs.push(("unstaged", Tag::Section));
 		if unstaged_n > 0 {
@@ -214,6 +244,20 @@ pub fn mount(app: &mut Tern, sheet: Sheet, acts: NodeId, f: &WipFrame) {
 	let mut slots = super::reconcile_slots(&mut app.ui, scroll, &specs).into_iter();
 	let mut next_slot = || slots.next().expect("working tree section");
 
+	if show_checkouts {
+		let section = next_slot();
+		ui!(patch &mut app.ui, section =>
+			<section class="ki-sec">
+				for w in checkouts, key = w.path.clone() {
+					<button class="nav-row ki-checkout" on:click={WipAction::ReviewCheckout(origin.root.at(w.path.clone()))}>
+						<i:{git::ref_label::CHECKOUT}/>
+						<span class="lbl">{&w.name}</span>
+						<span class="meta">{tr!("git.graph.count_plural_one_change_other_changes", count = w.changes)}</span>
+					</button>
+				}
+			</section>
+		);
+	}
 	if dirty && phone {
 		let s = next_slot();
 		super::phone::tools(app, sheet, s, unstaged_n + staged_n);
@@ -234,6 +278,9 @@ pub fn mount(app: &mut Tern, sheet: Sheet, acts: NodeId, f: &WipFrame) {
 		return;
 	}
 	if !dirty {
+		if show_checkouts {
+			return;
+		}
 		let s = next_slot();
 		let props = Empty::default()
 			.icon(Icon::Check)

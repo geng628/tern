@@ -37,7 +37,10 @@ mod sheets;
 mod swipe;
 pub(super) mod wip;
 
+use std::rc::{Rc, Weak};
+
 use stencil_git::{
+	model::Snapshot,
 	ops::Op,
 	repo::Selection,
 	repos::{Opening, Place},
@@ -106,6 +109,10 @@ pub(in crate::view::git) fn reconcile_slots(
 /// The mounted Changes tab.
 #[derive(Default)]
 pub struct Changes {
+	/// Last snapshot checked for checkout rows, without keeping it alive.
+	checkout_source: Weak<Snapshot>,
+	/// Fingerprint of the visible checkout rows in that snapshot.
+	checkout_stamp: Option<u64>,
 	/// Its sheet; the repository is the followed checkout's, once open.
 	pub(in crate::view::git) panel: Panel,
 	/// The phone's row being swiped, or resting open on its actions.
@@ -162,11 +169,20 @@ pub fn sync(app: &mut Tern) {
 		return;
 	}
 	let next = git::focused_root(app).map(|dir| follow(app, dir));
-	app.git.changes.panel.root = next
-		.as_ref()
-		.map(|(root, _)| root)
-		.filter(|root| app.session.repos.get(root).is_some())
-		.cloned();
+	let root = next.as_ref().map(|(root, _)| root);
+	let repo = root.and_then(|root| app.session.repos.get(root));
+	let changes = &mut app.git.changes;
+	changes.panel.root = root.filter(|_| repo.is_some()).cloned();
+	let checkouts = repo
+		.filter(|r| !r.snap.worktrees.is_empty())
+		.and_then(|repo| {
+			let snap = Rc::downgrade(&repo.snap);
+			if !changes.checkout_source.ptr_eq(&snap) {
+				changes.checkout_stamp = wip::checkout_stamp(repo);
+				changes.checkout_source = snap;
+			}
+			changes.checkout_stamp
+		});
 	// Repository changes reset the scroll and composer. A status refresh
 	// patches the same sheet, preserving the field, list focus and offset.
 	struct Subject;
@@ -180,7 +196,7 @@ pub fn sync(app: &mut Tern) {
 	let phone = crate::view::phone::on(app);
 	if app
 		.ui
-		.memo::<View, _>(scroll, (phone, next.clone()), |doc, scroll| {
+		.memo::<View, _>(scroll, (phone, next.clone(), checkouts), |doc, scroll| {
 			doc.toggle_class(scroll, "enter", moved);
 		}) {
 		rebuild(app, next.as_ref(), moved);
@@ -478,6 +494,56 @@ mod tests {
 	fn input(app: &mut Tern, event: InputEvent) {
 		app.ui.handle_input(event);
 		app.drain_deferred();
+	}
+
+	#[test]
+	fn changes_opens_a_dirty_ovnfs_checkout_even_when_the_source_is_clean() {
+		use stencil_git::model::{Worktree, WorktreeKind};
+
+		let source = TempRepo::new("source");
+		source.git(&["commit", "-qm", "clean"]);
+		let task = TempRepo::new("task");
+		let mut app = changes_app(&source.0);
+		let root = Sheet::Changes.root(&app).unwrap();
+		let tree = |name: &str, path, kind, changes| Worktree {
+			name: name.into(),
+			path,
+			branch: None,
+			head: None,
+			changes,
+			locked: false,
+			kind,
+		};
+		let rows = |app: &mut Tern, worktrees| {
+			app.session.repos.with(&root, |repo, _| {
+				let mut snap = (*repo.snap).clone();
+				snap.worktrees = worktrees;
+				repo.set_snapshot(snap.into());
+			});
+			app.render();
+			app.ui.query_all(".gb-changes .ki-checkout").unwrap()
+		};
+		let checkout = |n| tree("task", task.0.clone(), WorktreeKind::Checkout, n);
+		let other = tree("other", source.0.join("other"), WorktreeKind::Checkout, 2);
+		let linked = tree("linked", source.0.join("linked"), WorktreeKind::Linked, 1);
+		assert!(rows(&mut app, vec![linked, checkout(0)]).is_empty());
+		for count in [2, 1] {
+			let buttons = rows(&mut app, vec![checkout(count)]);
+			assert_eq!(buttons.len(), 1);
+			let text = app.ui.text_content(buttons[0]);
+			assert!(text.contains(&count.to_string()), "{text}");
+		}
+		assert!(rows(&mut app, vec![checkout(0)]).is_empty());
+		assert_eq!(app.ui.query_all(".gb-changes .ki-empty").unwrap().len(), 1);
+		let buttons = rows(&mut app, vec![other, checkout(1)]);
+		assert_eq!(buttons.len(), 2);
+		let button = buttons[1];
+		assert!(app.ui.text_content(button).contains("task"));
+		app.ui.click(button);
+		app.drain_deferred();
+		let block = app.session.focused().unwrap().git().unwrap();
+		assert!(block.review);
+		assert_eq!(block.root, task.0);
 	}
 
 	#[test]
