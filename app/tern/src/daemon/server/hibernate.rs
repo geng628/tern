@@ -19,9 +19,10 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use stencil_term::{
 	Config, DEFAULT_BLOCKS_PER_CHUNK, DecodedChunk, FrozenSurfaceArchive, FrozenSurfaceHeader,
-	Screen, Surface, SurfaceId, SurfaceState,
+	Screen, Surface, SurfaceId, SurfaceState, surface::Node,
 };
 
 use super::{persist::Launch, *};
@@ -1084,6 +1085,29 @@ impl Pane {
 	}
 }
 
+/// A turn can be done while its chat still lists jobs above the composer.
+/// ACP chat lists only live jobs and omits their status.
+fn has_background_job(surface: &Surface) -> bool {
+	let doc = surface.doc();
+	let Some(dock) = doc.get("dock") else {
+		return false;
+	};
+	let shown = |n: &Node| n.prop("hidden").and_then(Value::as_bool) != Some(true);
+	shown(dock)
+		&& doc
+			.children(dock)
+			.filter(|list| list.role() == Some("omp.hud.jobs") && shown(list))
+			.flat_map(|list| doc.children(list))
+			.any(|row| {
+				row.role() == Some("omp.hud.job")
+					&& shown(row)
+					&& matches!(
+						row.prop("status").and_then(Value::as_str),
+						None | Some("running" | "queued")
+					)
+			})
+}
+
 impl Daemon {
 	/// Where cold snapshots go: beside the state file (`None` without one:
 	/// no pane sleeps).
@@ -1163,35 +1187,30 @@ impl Daemon {
 		if manual {
 			return None;
 		}
+		let live = surfaces.live();
+		// Jobs in the underlying chat keep running after a stand-in draws.
+		let stand_in = surfaces.stand_in();
+		let inline = stand_in.and_then(|s| surfaces.get(s.inline));
 		let idle = [
 			(
 				p.term
 					.screen()
 					.status()
 					.current()
-					.is_some_and(|record| record.state.under_way()),
+					.is_some_and(|record| record.state.under_way())
+					|| live.is_some_and(has_background_job)
+					|| inline.is_some_and(has_background_job),
 				"its program works",
 			),
 			(
 				matches!(p.attention.state(), AttentionState::Working | AttentionState::Waiting)
-					|| surfaces.stand_in().is_some_and(|s| {
-						!s.drawn
-							&& surfaces
-								.get(s.inline)
-								.is_some_and(|s| s.doc().has_blocking_overlay())
-					})
-					|| surfaces
-						.live()
-						.is_some_and(|s| s.doc().has_blocking_overlay()),
+					|| (stand_in.is_some_and(|s| !s.drawn)
+						&& inline.is_some_and(|s| s.doc().has_blocking_overlay()))
+					|| live.is_some_and(|s| s.doc().has_blocking_overlay()),
 				"its program waits on its user",
 			),
 			(surfaces.page().is_some(), "its program shows a page"),
-			(
-				surfaces
-					.live()
-					.is_some_and(|s| s.state() == SurfaceState::Suspended),
-				"its surface is suspended",
-			),
+			(live.is_some_and(|s| s.state() == SurfaceState::Suspended), "its surface is suspended"),
 		];
 		idle.iter().find(|(on, _)| *on).map(|&(_, reason)| reason)
 	}

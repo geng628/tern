@@ -7070,6 +7070,46 @@ fn idle_chat_background_output_does_not_prevent_hibernation() {
 	assert!(daemon.panes[&7].is_hibernated(), "a late frame ack woke the chat");
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn idle_chat_stays_awake_until_its_last_job_finishes() {
+	let dir = tempfile::tempdir().unwrap();
+	let (wakeup, mut daemon, _window, _session) = sleepy_daemon(dir.path(), "exit 0");
+	let feed = |daemon: &mut Daemon, bytes: &[u8]| {
+		let pane = daemon.panes.get_mut(&7).unwrap();
+		pane.term.screen_mut().feed(bytes);
+		answer(7, pane);
+	};
+	let frame = |daemon: &mut Daemon, sf: &str, s: u32, op: serde_json::Value| {
+		let frame = serde_json::json!({"sf": sf, "s": s, "ops": [op]});
+		feed(daemon, format!("\x1b_tsp;f;{frame}\x1b\\").as_bytes());
+	};
+	feed(&mut daemon, b"\x1b]7501;state=done\x07");
+	let job = idle_job(&mut daemon);
+	let jobs = serde_json::json!({"id":"jobs", "k":"col", "p":{"role":"omp.hud.jobs"}, "c":[
+		{"id":"web", "k":"row", "p":{"role":"omp.hud.job", "status":"running"}}
+	]});
+	frame(&mut daemon, "s1", 2, serde_json::json!(["add", "jobs", "dock", null, jobs]));
+	assert!(daemon.sleep_blocker(7, false).is_some());
+	assert!(daemon.can_sleep(7), "manual hibernation is still available");
+
+	// A stand-in draws a new dock, but the original chat still owns the job.
+	feed(&mut daemon, b"\x1b_tsp;o;{\"id\":\"s2\",\"mode\":\"screen\",\"inline\":true}\x1b\\");
+	let dock = serde_json::json!({"id":"dock", "k":"col"});
+	frame(&mut daemon, "s2", 1, serde_json::json!(["add", "dock", "s2", null, dock]));
+	daemon.scan_idle_with(daemon.defaults.hibernate.clone());
+	settle_sleep(&mut daemon, &wakeup);
+	assert!(daemon.panes[&7].sleep.is_awake() && job.alive());
+
+	frame(&mut daemon, "s1", 3, serde_json::json!(["set", "web", {"status":"queued"}]));
+	assert!(daemon.sleep_blocker(7, false).is_some());
+	frame(&mut daemon, "s1", 4, serde_json::json!(["del", "web"]));
+	idle_job(&mut daemon);
+	daemon.scan_idle_with(daemon.defaults.hibernate.clone());
+	settle_sleep(&mut daemon, &wakeup);
+	assert!(daemon.panes[&7].is_hibernated() && !job.alive());
+}
+
 /// A finished turn starts a full idle interval even after a long one.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
