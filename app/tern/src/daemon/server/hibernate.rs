@@ -19,10 +19,9 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use stencil_term::{
 	Config, DEFAULT_BLOCKS_PER_CHUNK, DecodedChunk, FrozenSurfaceArchive, FrozenSurfaceHeader,
-	Screen, Surface, SurfaceId, SurfaceState, surface::Node,
+	Screen, Surface, SurfaceId, SurfaceState,
 };
 
 use super::{persist::Launch, *};
@@ -885,6 +884,32 @@ fn screen_has_acp_session(screen: &Screen, expected: &str) -> bool {
 	screen_user_var(screen, ACP_SESSION_VAR).and_then(state::acp_session) == Some(expected)
 }
 
+/// Whether the live dock reports work that outlasts the foreground turn.
+fn has_background_jobs(surface: &Surface) -> bool {
+	if surface.state() != SurfaceState::Live {
+		return false;
+	}
+	let doc = surface.doc();
+	let Some(dock) = doc
+		.get("dock")
+		.filter(|n| n.parent() == Some(doc.root().id()))
+	else {
+		return false;
+	};
+	doc.children(dock)
+		.filter(|node| node.role() == Some("omp.hud.jobs"))
+		.flat_map(|jobs| doc.children(jobs))
+		.any(|row| {
+			// A producer may omit status: the job-lines protocol only lists active
+			// work.
+			row.role() == Some("omp.hud.job")
+				&& matches!(
+					row.prop("status").and_then(serde_json::Value::as_str),
+					None | Some("queued" | "running")
+				)
+		})
+}
+
 /// Positive proof that `pid` is still the original shell executable (not
 /// exited, PID-reused, or replaced via `exec`).
 fn is_same_shell(pid: Option<u32>, started: Option<u64>, program: &str) -> bool {
@@ -1085,29 +1110,6 @@ impl Pane {
 	}
 }
 
-/// A turn can be done while its chat still lists jobs above the composer.
-/// ACP chat lists only live jobs and omits their status.
-fn has_background_job(surface: &Surface) -> bool {
-	let doc = surface.doc();
-	let Some(dock) = doc.get("dock") else {
-		return false;
-	};
-	let shown = |n: &Node| n.prop("hidden").and_then(Value::as_bool) != Some(true);
-	shown(dock)
-		&& doc
-			.children(dock)
-			.filter(|list| list.role() == Some("omp.hud.jobs") && shown(list))
-			.flat_map(|list| doc.children(list))
-			.any(|row| {
-				row.role() == Some("omp.hud.job")
-					&& shown(row)
-					&& matches!(
-						row.prop("status").and_then(Value::as_str),
-						None | Some("running" | "queued")
-					)
-			})
-}
-
 impl Daemon {
 	/// Where cold snapshots go: beside the state file (`None` without one:
 	/// no pane sleeps).
@@ -1161,6 +1163,7 @@ impl Daemon {
 			return Some("no such pane");
 		};
 		let surfaces = p.term.screen().surfaces();
+		let inline = surfaces.active_inline();
 		let blocked = [
 			(!p.sleep.is_awake(), "it sleeps or is changing"),
 			(p.window == QUICK_WINDOW, "it is in the quick terminal"),
@@ -1174,9 +1177,8 @@ impl Daemon {
 			(self.waits.iter().any(|w| w.pane == pane), "a script waits on it"),
 			(p.password_input(), "its program asks for a password"),
 			(
-				surfaces
-					.active_inline()
-					.and_then(|s| s.composer_draft())
+				inline
+					.and_then(Surface::composer_draft)
 					.is_some_and(|d| d.has_attachments),
 				"its composer holds attachments",
 			),
@@ -1187,32 +1189,49 @@ impl Daemon {
 		if manual {
 			return None;
 		}
-		let live = surfaces.live();
-		// Jobs in the underlying chat keep running after a stand-in draws.
 		let stand_in = surfaces.stand_in();
-		let inline = stand_in.and_then(|s| surfaces.get(s.inline));
 		let idle = [
 			(
 				p.term
 					.screen()
 					.status()
 					.current()
-					.is_some_and(|record| record.state.under_way())
-					|| live.is_some_and(has_background_job)
-					|| inline.is_some_and(has_background_job),
+					.is_some_and(|record| record.state.under_way()),
 				"its program works",
 			),
 			(
 				matches!(p.attention.state(), AttentionState::Working | AttentionState::Waiting)
-					|| (stand_in.is_some_and(|s| !s.drawn)
-						&& inline.is_some_and(|s| s.doc().has_blocking_overlay()))
-					|| live.is_some_and(|s| s.doc().has_blocking_overlay()),
+					|| stand_in.is_some_and(|s| {
+						!s.drawn
+							&& surfaces
+								.get(s.inline)
+								.is_some_and(|s| s.doc().has_blocking_overlay())
+					})
+					|| surfaces
+						.live()
+						.is_some_and(|s| s.doc().has_blocking_overlay()),
 				"its program waits on its user",
 			),
 			(surfaces.page().is_some(), "its program shows a page"),
-			(live.is_some_and(|s| s.state() == SurfaceState::Suspended), "its surface is suspended"),
+			(
+				surfaces
+					.live()
+					.is_some_and(|s| s.state() == SurfaceState::Suspended),
+				"its surface is suspended",
+			),
 		];
-		idle.iter().find(|(on, _)| *on).map(|&(_, reason)| reason)
+		idle
+			.iter()
+			.find(|(on, _)| *on)
+			.map(|&(_, reason)| reason)
+			.or_else(|| {
+				let screen = stand_in.and_then(|s| surfaces.get(s.screen));
+				inline
+					.into_iter()
+					.chain(screen)
+					.any(has_background_jobs)
+					.then_some("it runs background jobs")
+			})
 	}
 
 	/// Can this host verify the foreground job both before and after sleep?
