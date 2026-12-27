@@ -1,0 +1,33 @@
+Build,Scenario,Round,Sync calls,Median sync (us),P95 sync (us),Sum sync (ms),Snapshots applied,Panel rebuilds,Sum rebuild (ms)
+main b95936d4,"1 dirty checkout, unchanged",1,501,26.43,40.607,14.53487,0,0,0.0
+main b95936d4,"1 dirty checkout, unchanged",2,501,25.869,48.963,14.4671,0,0,0.0
+main b95936d4,"1 dirty checkout, unchanged",3,501,25.698,38.313,14.01688,0,0,0.0
+main b95936d4,"1 dirty checkout, unchanged",4,501,26.059,45.306,14.4128,0,0,0.0
+main b95936d4,"12 dirty checkouts, unchanged",1,501,26.13,42.311,14.47574,0,0,0.0
+main b95936d4,"12 dirty checkouts, unchanged",2,501,25.699,38.233,14.24291,0,0,0.0
+main b95936d4,"12 dirty checkouts, unchanged",3,501,25.348,41.158,14.04491,0,0,0.0
+main b95936d4,"12 dirty checkouts, unchanged",4,501,25.399,40.306,14.01202,0,0,0.0
+main b95936d4,"4 new branches, unchanged checkout",1,22,51.424,203.378,1.68301,4,0,0.0
+main b95936d4,"4 new branches, unchanged checkout",2,22,51.924,181.927,1.63614,4,0,0.0
+main b95936d4,"4 new branches, unchanged checkout",3,22,50.311,201.604,1.6512,4,0,0.0
+main b95936d4,"4 new branches, unchanged checkout",4,21,49.104,181.275,1.58036,4,0,0.0
+main b95936d4,4 changes to file count (1-2-1-0-1),1,29,49.574,200.502,1.96118,4,0,0.0
+main b95936d4,4 changes to file count (1-2-1-0-1),2,29,49.605,197.866,1.89536,4,0,0.0
+main b95936d4,4 changes to file count (1-2-1-0-1),3,29,48.553,185.814,1.86596,4,0,0.0
+main b95936d4,4 changes to file count (1-2-1-0-1),4,29,45.377,193.96,1.83275,4,0,0.0
+PR on b95936d4,"1 dirty checkout, unchanged",1,501,26.711,45.085,14.89192,0,0,0.0
+PR on b95936d4,"1 dirty checkout, unchanged",2,500,26.541,43.814,14.5456,0,0,0.0
+PR on b95936d4,"1 dirty checkout, unchanged",3,500,27.222,37.882,14.68634,0,0,0.0
+PR on b95936d4,"1 dirty checkout, unchanged",4,501,26.681,39.245,14.59685,0,0,0.0
+PR on b95936d4,"12 dirty checkouts, unchanged",1,501,26.701,40.246,14.54613,0,0,0.0
+PR on b95936d4,"12 dirty checkouts, unchanged",2,501,26.601,41.389,14.66062,0,0,0.0
+PR on b95936d4,"12 dirty checkouts, unchanged",3,501,26.751,41.388,14.75086,0,0,0.0
+PR on b95936d4,"12 dirty checkouts, unchanged",4,501,27.212,39.285,14.70008,0,0,0.0
+PR on b95936d4,"4 new branches, unchanged checkout",1,22,52.995,180.845,1.72431,4,0,0.0
+PR on b95936d4,"4 new branches, unchanged checkout",2,23,53.983,199.009,1.79427,4,0,0.0
+PR on b95936d4,"4 new branches, unchanged checkout",3,23,56.948,201.043,1.78145,4,0,0.0
+PR on b95936d4,"4 new branches, unchanged checkout",4,21,50.637,180.834,1.58978,4,0,0.0
+PR on b95936d4,4 changes to file count (1-2-1-0-1),1,29,51.248,1026.065,4.39616,4,4,2.41608
+PR on b95936d4,4 changes to file count (1-2-1-0-1),2,29,51.428,1011.327,4.54635,4,4,2.4995
+PR on b95936d4,4 changes to file count (1-2-1-0-1),3,30,52.816,1008.04,4.70743,4,4,2.38745
+PR on b95936d4,4 changes to file count (1-2-1-0-1),4,29,51.889,1029.18,4.4828,4,4,2.43464
