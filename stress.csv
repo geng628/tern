@@ -1,0 +1,9 @@
+checkouts,version,run,hot_recounts,first_normal_batch,last_normal_batch,normal_served,rapid_polls,untimed_diff_calls,untimed_HEAD_calls,rapid_polls_ms,fallback_diff_calls
+17,priority-only,1,100,101,101,16,10,170,170,254,
+17,fix,1,100,2,2,16,10,0,0,31,17
+100,priority-only,1,100,101,107,99,10,1000,1000,1212,
+100,fix,1,100,2,8,99,10,0,0,32,100
+17,priority-only,2,100,101,101,16,10,170,170,526,
+17,fix,2,100,2,2,16,10,0,0,54,17
+100,priority-only,2,100,101,107,99,10,1000,1000,2171,
+100,fix,2,100,2,8,99,10,0,0,35,100
