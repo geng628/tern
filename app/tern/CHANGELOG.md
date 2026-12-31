@@ -317,6 +317,7 @@ versions (`src/changelog.rs`).
 
 #### Tabs
 
+- Opening several tabs at once could leave a short command's output in scrollback with a blank screen when you switched to its tab
 - In a crowded tab bar, selecting a tab at the edge made every tab jump sideways, and scrolling back right after opening a tab left the bar empty for a moment
 - Side tabs showed stray dots beside a long computer name
 - Muting a tab from a notification banner, a card that needs you or the Notification Center had no Undo

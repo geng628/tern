@@ -85,6 +85,29 @@ mod pane_exits {
 	}
 
 	#[test]
+	fn tabs_opened_before_layout_do_not_keep_halving_their_start_size() {
+		fn term(s: &mut Session, id: u64) -> &mut stencil_term::Terminal {
+			s.pane_mut(id).unwrap().term.as_mut().unwrap()
+		}
+
+		let (mut s, ..) = window(None);
+		let mut id = s.new_tab_with(Default::default()).unwrap();
+		let cell = stencil_term::CellSize::new(8, 16);
+		term(&mut s, id).resize_pixels(120, 40, cell);
+		for _ in 0..6 {
+			id = s.new_tab_with(Default::default()).unwrap();
+			let screen = term(&mut s, id).screen();
+			assert_eq!((screen.cols(), screen.rows()), (60, 20));
+		}
+		term(&mut s, id).resize_pixels(100, 32, cell);
+		let split = s
+			.split_at(id, crate::layout::Dir::Right, Default::default())
+			.unwrap();
+		let screen = term(&mut s, split).screen();
+		assert_eq!((screen.cols(), screen.rows()), (50, 16));
+	}
+
+	#[test]
 	fn attaching_reports_an_already_exited_program_once() {
 		let (mut s, client, id) = window(Some(7));
 		assert_eq!(poll(&mut s, id), (Some(7), vec![(id, 7)]));

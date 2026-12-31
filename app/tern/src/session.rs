@@ -1992,6 +1992,11 @@ impl Session {
 			.and_then(|p| p.term.as_ref())
 			.map_or((80, 24), |term| {
 				let screen = term.screen();
+				// Until the view sets a cell size, this grid is itself an
+				// estimate. Halving it again shrinks a batch of tabs to 1×1.
+				if screen.cell_size() == stencil_term::CellSize::default() {
+					return (screen.cols(), screen.rows());
+				}
 				((screen.cols() / 2).max(1), (screen.rows() / 2).max(1))
 			})
 	}
