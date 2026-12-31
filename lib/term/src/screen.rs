@@ -1083,9 +1083,11 @@ impl Screen {
 		&self.palette
 	}
 
-	/// Parses program output into the screen.
+	/// Parses program output into the screen. Keeps no rows for another
+	/// synchronized update: only a pump polls the screen to free them.
 	pub fn feed(&mut self, bytes: &[u8]) {
 		self.feed_tee(bytes, None, None);
+		self.vt.frozen_pool = Vec::new();
 	}
 
 	/// Parses program output without a mirror tee, yielding at a message

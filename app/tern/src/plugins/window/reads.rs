@@ -4,7 +4,15 @@
 //! plugins the window has run on until [`super::poll`] puts what it read in
 //! their place: a disk that answers late delays the reload, never a frame.
 
-use std::{collections::HashMap, io};
+use std::{
+	collections::HashMap,
+	io,
+	path::PathBuf,
+	sync::{
+		Arc,
+		atomic::{AtomicBool, Ordering},
+	},
+};
 
 use stencil_thread::{Qos, Wake, blocking};
 use tern_plugins::{
@@ -131,6 +139,21 @@ impl Job {
 			.map(|package| (package.id().to_owned(), Half::read(package, &paths)))
 			.collect();
 		Found { paths, switches, installed, halves, watcher }
+	}
+}
+
+/// Sets `stale` and calls `wake` when `plugins` no longer holds what the
+/// launch `read` of it, before the window's watch began to see edits. Reads
+/// it again on a worker: the first frame does not wait for it.
+pub(super) fn recheck(read: Installed, plugins: PathBuf, stale: Arc<AtomicBool>, wake: Wake) {
+	let queued = blocking::run(Qos::Utility, move || {
+		if manifest::load(&plugins) != read {
+			stale.store(true, Ordering::Release);
+			wake.wake();
+		}
+	});
+	if let Err(error) = queued {
+		tracing::error!(%error, "cannot check the plugins for edits made during the launch");
 	}
 }
 

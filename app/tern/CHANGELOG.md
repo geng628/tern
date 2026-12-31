@@ -314,6 +314,10 @@ versions (`src/changelog.rs`).
 - A thinking level given with `--model` is now matched against the new model's levels
 - On the main session, the Agents tray highlighted the first subagent's card instead of its Main tab
 - Spotlight totals beside "Worked for" and on a step's line no longer count tokens that held-out results only would have saved
+- A long draft with many words marked as misspelled could freeze the window whenever its chat was on screen, also after a restart
+- In a long bash command an agent runs, selected text was deselected and indented lines jumped to the left edge once the command passed 32 lines
+- A code block indented slightly under a list in a reply lost the lines after its first blank line
+- Chats of other programs that call themselves omp offered omp-only actions such as Copy link to chat
 
 #### Tabs
 
@@ -332,6 +336,7 @@ versions (`src/changelog.rs`).
 
 #### Plugins
 
+- What a plugin or program draws could keep outdated styles after its pane was resized, a row was added, or another pane's styles changed
 - Custom syntax highlighting was missing when testing a plugin with `plugins load` or `tern plugin test`
 - Avatar and attachment pictures stayed missing in windows opened after they were sent, and avatars went back to initials when anything else about them changed, such as status
 - Text typed in a remote plugin block as the connection dropped could disappear after reconnecting (update the host too)

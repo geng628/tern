@@ -1235,6 +1235,7 @@ fn draw(cx: &mut Cx<'_>, id: &str, el: NodeId, s: &mut MdState) {
 				}
 				crate::files::note_links(cx.ui, section);
 			}
+			crate::files::recheck(cx.ui, cx.st, view.root);
 		}
 		cx.ui.toggle_class(view.root, "streaming", live);
 		order.push(view.root);
