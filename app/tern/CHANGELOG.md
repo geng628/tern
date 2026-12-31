@@ -332,6 +332,7 @@ versions (`src/changelog.rs`).
 
 #### Plugins
 
+- Custom syntax highlighting was missing when testing a plugin with `plugins load` or `tern plugin test`
 - Avatar and attachment pictures stayed missing in windows opened after they were sent, and avatars went back to initials when anything else about them changed, such as status
 - Text typed in a remote plugin block as the connection dropped could disappear after reconnecting (update the host too)
 - A web page in a plugin's block could load again and lose its work when a phone or remote window caught up with its host
