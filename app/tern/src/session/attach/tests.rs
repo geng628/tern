@@ -99,6 +99,14 @@ mod pane_exits {
 			let screen = term(&mut s, id).screen();
 			assert_eq!((screen.cols(), screen.rows()), (60, 20));
 		}
+		// Splits of an unmeasured tab must still fit their share.
+		for size in [(30, 10), (15, 5), (7, 2)] {
+			id = s
+				.split_at(id, crate::layout::Dir::Right, Default::default())
+				.unwrap();
+			let screen = term(&mut s, id).screen();
+			assert_eq!((screen.cols(), screen.rows()), size);
+		}
 		term(&mut s, id).resize_pixels(100, 32, cell);
 		let split = s
 			.split_at(id, crate::layout::Dir::Right, Default::default())
